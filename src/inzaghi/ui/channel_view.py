@@ -483,6 +483,10 @@ class ChannelPane(Vertical):
         line = "  ·  ".join(parts)
         if snapshot.waiting:
             line += f"\n[bold red]waiting on you:[/] {escape(snapshot.waiting.splitlines()[0])}"
+        if snapshot.next:
+            more = len(snapshot.next) - 1
+            tail = f" [dim](+{more} more)[/]" if more else ""
+            line += f"\n[green]next, not blocked:[/] {escape(snapshot.next[0])}{tail}"
         if snapshot.conflicts:
             count = len(snapshot.conflicts)
             noun = "copy" if count == 1 else "copies"

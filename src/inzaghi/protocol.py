@@ -15,7 +15,7 @@ from .channel import Channel, is_channel
 #: Bumped when the text below changes in a way a session should re-read.
 #: Every change so far has been an addition, so a channel still carrying an
 #: older README is not broken by one -- ``inz init --force`` is what rewrites it.
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5
 
 CHANNEL_README = """\
 # {name} — unattended-run channel
@@ -42,6 +42,13 @@ Three files are **overwritten** at every wakeup:
   the exact question when something is. Only the first sentence of that section
   is read, so `Nothing.` followed by context is still nothing — and a question
   must not open with the word, or it is read as the answer.
+
+  Keep a `## Next (not blocked)` section beside it: the tasks you can do now
+  without anyone, one per line, most important first, or `Nothing.`. Anything
+  that waits on a decision belongs under `## Waiting on you` instead. A
+  watcher reads the first line to wake an idle session with the work it
+  already chose, so keep the order honest. The heading is exact: a plain
+  `## Next` is not read as this list.
 
   Say what is on this end of the channel, in three keys, as front matter or
   as `- **key:** value` bullets:
