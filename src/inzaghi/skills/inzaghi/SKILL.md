@@ -129,6 +129,14 @@ sentence** is read: `Nothing.` followed by a paragraph of context is still
 nothing, while a question that opens with the word is read as the answer and
 never flagged.
 
+Beside it, keep a `## Next (not blocked)` section: the tasks you can do now
+without the watcher, one per line, most important first, or `Nothing.`. This
+is the other half of `## Waiting on you` — a task waiting on a decision goes
+there, never here. A watcher may wake you with the first line when you sit
+idle, so before going quiet, do that work rather than list it; when the list
+is empty and nothing is waiting, look for unblocked work first. The heading
+must be exactly that: a plain `## Next` is not read as the list.
+
 STATUS.md also says what is running the session, so someone looking across
 channels can tell them apart. Put three keys in its front matter:
 

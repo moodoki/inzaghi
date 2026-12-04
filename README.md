@@ -150,6 +150,12 @@ agent, or a custom agent's name), `provider` (where the model is served from —
 `model`. The channel's top line shows them, as `Claude Code · Azure ·
 claude-opus-5-5`.
 
+Beside `## Waiting on you`, a session keeps `## Next (not blocked)`: what it can
+do without you, one task per line, most important first, or `Nothing.`. The
+channel's top line shows the first task, and the overview marks the channel
+with a green `>` — a session sitting quiet with that list non-empty is idle by
+choice, not blocked. Only that exact heading is read; a plain `## Next` is not.
+
 ## Delivered files
 
 A session with something that does not fit in a notification — a report, a

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -292,6 +293,38 @@ PROVIDER_NAMES = {
 }
 
 
+# Only the heading the contract names. A plain ``## Next`` predates it and
+# holds whatever a session felt like writing there, blocked or not -- read as
+# this list, it would announce work that is waiting on someone.
+_NEXT_HEADING = r"^next\s*\(\s*not\s+blocked\s*\)"
+_LIST_MARKER_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
+
+
+def _next_items(body: str) -> tuple[str, ...]:
+    """The lines of ``## Next (not blocked)``, without their list markers.
+
+    One task per line is the contract, so a line is an item; a wrapped bullet
+    is joined back onto the line it continues. Blank lines and ``Nothing.``
+    come out as no items at all.
+    """
+    section = parse.find_section(body, _NEXT_HEADING)
+    if section is None or Status.says_nothing(section.strip()):
+        return ()
+    items: list[str] = []
+    for raw in section.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        marker = _LIST_MARKER_RE.match(line)
+        if marker:
+            items.append(line[marker.end():].strip())
+        elif raw[:1].isspace() and items:
+            items[-1] = f"{items[-1]} {line}"
+        else:
+            items.append(line)
+    return tuple(item for item in items if item)
+
+
 @dataclass(frozen=True, slots=True)
 class Status:
     """The overwritten run-state file, plus whether it is asking for you."""
@@ -308,6 +341,12 @@ class Status:
     harness: str | None = None
     provider: str | None = None
     model: str | None = None
+    #: The work the session can do without anyone, from ``## Next (not
+    #: blocked)``, most important first. Empty when it wrote ``Nothing.`` or
+    #: has no such section. The other half of ``waiting``: one says what is
+    #: held up on you, this says what is not -- so a session sitting idle with
+    #: this non-empty is idle by choice, not because it is blocked.
+    next: tuple[str, ...] = ()
 
     #: Things a session writes under "Waiting on you" that mean "nothing".
     NOTHING = frozenset({"", "-", "none", "none.", "nothing", "nothing.", "n/a", "na"})
@@ -357,6 +396,7 @@ class Status:
             doc=doc,
             updated=updated,
             waiting=waiting,
+            next=_next_items(doc.body),
             harness=declared("harness"),
             provider=declared("provider"),
             model=declared("model"),
@@ -481,6 +521,10 @@ class Snapshot:
     @property
     def waiting(self) -> str | None:
         return self.status.waiting if self.status else None
+
+    @property
+    def next(self) -> tuple[str, ...]:
+        return self.status.next if self.status else ()
 
     @property
     def in_flight(self) -> list[Thread]:
