@@ -199,6 +199,9 @@ needs_reply: true
 
 On `HEARTBEAT.md`, `paused_until:` is read the same way as the
 `- **paused until:**` bullet above, and means the same thing.
+`writer:` names what wrote it — `agent`, or the timer, script or monitor
+that did — and the watcher shows it beside the time, so a monitor's word
+that the session is alive is not taken for the session's own.
 On `STATUS.md`, `harness:`, `provider:` and `model:` are read the same way as
 their bullets.
 
