@@ -32,6 +32,7 @@ belong in `CLAUDE.local.md`, which is not committed.
     src/inzaghi/transport.py rsync-over-ssh cycle for a folder no client syncs
     src/inzaghi/config.py    TOML config, root scanning, discovery
     src/inzaghi/state.py     local read receipts (never written into a channel)
+    src/inzaghi/origin.py    which entries a relay or a monitor wrote
     src/inzaghi/compose.py   atomic writes into inbox/
     src/inzaghi/skill.py     installing the protocol into an agent harness
     src/inzaghi/skills/      the session-side skill, shipped as package data

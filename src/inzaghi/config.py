@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, fields
 from datetime import timedelta
 from pathlib import Path
 
+from . import origin
 from .channel import Channel, is_channel
 
 DEFAULT_POLL_SECONDS = 2.0
@@ -116,6 +117,11 @@ class Config:
     nudge_after_seconds: float = DEFAULT_NUDGE_AFTER
     nudge_every_seconds: float = DEFAULT_NUDGE_EVERY
     alerts: Alerts = field(default_factory=Alerts)
+    #: Names of the machines that write into channels -- a relay, a monitor --
+    #: as they tag the files they write. Their entries are set aside in the
+    #: timeline and left out of unread counts (``origin``). Empty by default:
+    #: which tools run alongside the sessions is this machine's business.
+    automated_writers: frozenset[str] = frozenset()
     #: Where this config came from, or None for one built in memory.
     source: Path | None = None
     #: False when ``source`` names a file that does not exist yet.
@@ -167,6 +173,7 @@ class Config:
             ),
             nudge_after_seconds=float(raw.get("nudge_after_seconds", DEFAULT_NUDGE_AFTER)),
             nudge_every_seconds=float(raw.get("nudge_every_seconds", DEFAULT_NUDGE_EVERY)),
+            automated_writers=origin.normalise(str(w) for w in raw.get("automated_writers", [])),
             alerts=Alerts(
                 **{
                     key: bool(value)
