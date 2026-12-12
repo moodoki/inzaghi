@@ -464,7 +464,10 @@ class ChannelPane(Vertical):
         heartbeat = snapshot.heartbeat
         parts = [f"[{colour}]{mark}[/]"]
         if heartbeat:
-            parts.append(f"heard {fmt.ago(heartbeat.updated, now)}")
+            heard = f"heard {fmt.ago(heartbeat.updated, now)}"
+            if heartbeat.writer:
+                heard += f" [dim]from {escape(heartbeat.writer)}[/]"
+            parts.append(heard)
             if snapshot.health(now) == "paused":
                 back = fmt.clock(heartbeat.paused_until, now)
                 parts.append(f"[{colour}]paused, back {back}[/]")

@@ -192,6 +192,10 @@ class Heartbeat:
     #: limit, a maintenance window, a human it is waiting for: the silence
     #: that follows is explained, and an explained silence is not an alarm.
     paused_until: datetime | None = None
+    #: What wrote this file: the agent, or a timer or monitor outside it. A
+    #: heartbeat a monitor writes says the monitor is alive and what it saw;
+    #: read as the agent's own word it would vouch for a turn nobody took.
+    writer: str | None = None
 
     @classmethod
     def from_doc(cls, doc: Doc) -> "Heartbeat":
@@ -219,6 +223,7 @@ class Heartbeat:
             next_by=next_by,
             state=state,
             paused_until=paused_until,
+            writer=(doc.meta.get("writer") or bullets.get("writer") or "").strip().strip("`") or None,
         )
 
     @property
