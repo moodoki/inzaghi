@@ -541,6 +541,30 @@ buffers, but nothing jumps until `n` asks it to.
 what the search found, so the counts tell you where the matches are before you
 pick a kind. `esc` clears both.
 
+### What a machine wrote
+
+A channel with a relay delivering its inbox and a monitor waking its session
+fills with entries nobody typed: a delivery receipt for every message, an idle
+check every half hour, and the session's ack to each. Name those tools in the
+config and the timeline sets their entries aside:
+
+```toml
+# The names they tag their files with: a word at the start or end of the slug,
+# as in 2026-12-12_1623_ack_<message>-relay.md or <stamp>_monitor-idle-....md
+automated_writers = ["relay", "monitor"]
+```
+
+An entry also counts when its front matter says `writer:` with anything but
+`agent`. A machine's message to the session is set aside together with the
+session's ack to it, because the two are one exchange. Errors and hard stops
+are never set aside, whoever wrote them: a relay reporting that the agent is
+stuck at a dialog is the reason to look. Set-aside entries are never unread,
+so they light no badge.
+
+The filter bar says how many are hidden; `A` shows them, and the monitor's
+messages then say who sent them where your own say `you`. `esc` leaves that
+choice alone.
+
 A `──── 3 new above ────` line marks what has arrived since you last read the
 channel, and retires itself once you have. It sits below the *last* unread
 entry, not the first read one, so a rewritten old file — which becomes unread
@@ -561,6 +585,7 @@ window somebody leaves open beside their editor all day:
 | `h` `l` | the previous and next channel — the only horizontal axis here — same as `←` `→` and `tab` |
 | `ctrl+w` `h` `j` `k` `l` | the pane to the left, below, above, to the right |
 | `/` `n` `N` | search, and step the matches — the channel or the document, see below |
+| `A` | show or set aside what a relay or a monitor wrote |
 | `]f` `[f` `gf` | the next and previous file this entry delivered, and open it |
 | `i` | write a message, as in insert |
 | `;` | the command palette |

@@ -24,7 +24,7 @@ from textual.timer import Timer
 from textual.containers import Horizontal
 from textual.widgets import Footer, Header, Static, TabbedContent, TabPane
 
-from .. import attach
+from .. import attach, origin
 from .. import compose as composer
 from .. import fmt
 from .. import version
@@ -466,10 +466,13 @@ class InzaghiApp(App):
         every channel to draw a number that had not changed.
         """
         if self._unread is None:
+            writers = self.config.automated_writers
+            # What a machine wrote is not news for anyone: a delivery receipt
+            # per message would keep every badge lit.
             self._unread = {
                 channel.key: {
                     str(event.path) for event in self.state.unread(channel.key, snapshot)
-                }
+                }.difference(origin.automated(snapshot, writers) if writers else ())
                 for channel in self.channels
                 if (snapshot := self.snapshots.get(channel.key)) is not None
             }

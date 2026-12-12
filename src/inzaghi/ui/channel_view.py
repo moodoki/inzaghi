@@ -17,7 +17,7 @@ from textual.widgets.markdown import MarkdownBlock
 from textual.widgets.option_list import Option, OptionDoesNotExist
 
 from . import find, links
-from .. import attach, fmt, parse
+from .. import attach, fmt, origin, parse
 from ..channel import CACHE_SECONDS, Channel
 from ..model import Attachment, Snapshot
 from .composer import Composer
@@ -151,6 +151,7 @@ class ChannelPane(Vertical):
         Binding("slash", "search", "Search"),
         Binding("f", "cycle_kind", "Filter"),
         Binding("F", "cycle_kind(-1)", "Filter back", show=False),
+        Binding("A", "toggle_automated", "Automated", show=False),
         Binding("escape", "clear_filter", "Clear filter", show=False),
         Binding("v", "attachments", "Files"),
         # Yank, as in vim. Every link in the document on screen, to copy.
@@ -296,7 +297,11 @@ class ChannelPane(Vertical):
             return
         self._built_from = carried
         self._built_at = now
-        self._all_rows = build_rows(snapshot, unread, now)
+        config = getattr(self.app, "config", None)
+        writers = config.automated_writers if config is not None else frozenset()
+        self._all_rows = build_rows(
+            snapshot, unread, now, origin.automated(snapshot, writers) if writers else None
+        )
         self._labels_at = labels_change_at(self._all_rows, now)
         self._apply_filter()
         self.update_strip(now)
@@ -357,7 +362,11 @@ class ChannelPane(Vertical):
                 self._show(selected)
 
         searched = self.filter.with_kind(ALL).apply(self._all_rows)
-        self.query_one("#filterbar", Static).update(filter_bar(searched, self.filter))
+        hidden = 0
+        if not self.filter.automated:
+            everything = self.filter.with_kind(ALL).with_automated(True).apply(self._all_rows)
+            hidden = len(everything) - len(searched)
+        self.query_one("#filterbar", Static).update(filter_bar(searched, self.filter, hidden))
 
     def _materialised(self) -> int:
         """How many rows to build: the window, stretched to hold the cursor.
@@ -851,6 +860,11 @@ class ChannelPane(Vertical):
         self.filter = self.filter.with_kind(cycle[(index + step) % len(cycle)])
         self._apply_filter()
 
+    def action_toggle_automated(self) -> None:
+        """``A``: show or set aside the entries a relay or a monitor wrote."""
+        self.filter = self.filter.with_automated(not self.filter.automated)
+        self._apply_filter()
+
     def action_search(self) -> None:
         """``/``: the channel, or the document, depending on where you are.
 
@@ -877,7 +891,8 @@ class ChannelPane(Vertical):
         search = self.query_one("#search", Input)
         search.value = ""
         search.display = False
-        self.filter = Filter()
+        # Showing what machines wrote is a setting, not a search: esc keeps it.
+        self.filter = Filter(automated=self.filter.automated)
         self._apply_filter()
         self.focus_timeline()
 

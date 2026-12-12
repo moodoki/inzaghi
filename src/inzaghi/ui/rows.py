@@ -9,7 +9,8 @@ would otherwise be parsed as markup.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from .. import fmt
@@ -81,6 +82,9 @@ class Row:
     relative: datetime | None = None
     #: Files this entry delivered, in the order it named them.
     attachments: tuple[Attachment, ...] = ()
+    #: The machine that wrote this entry, when one did (``origin.automated``).
+    #: Such a row is set aside unless the filter asks for it.
+    automated: str | None = None
 
 
 def stamp(ts: datetime | None, now: datetime) -> str:
@@ -108,9 +112,18 @@ def labels_change_at(rows: list[Row], now: datetime) -> datetime:
     return min([*moments, fmt.next_midnight(now)])
 
 
-def build_rows(snapshot: Snapshot, unread: set[str], now: datetime | None = None) -> list[Row]:
-    """Pinned panels first, then everything else newest-first."""
+def build_rows(
+    snapshot: Snapshot,
+    unread: set[str],
+    now: datetime | None = None,
+    automated: Mapping[str, str] | None = None,
+) -> list[Row]:
+    """Pinned panels first, then everything else newest-first.
+
+    ``automated`` maps an entry's path to the machine that wrote it.
+    """
     now = now or snapshot.scanned_at
+    automated = automated or {}
     delivered = snapshot.attachments
     rows = [
         _pinned_row(name, doc, delivered.get(doc.path, ()), now)
@@ -119,9 +132,12 @@ def build_rows(snapshot: Snapshot, unread: set[str], now: datetime | None = None
 
     entries: list[tuple[datetime, Row]] = []
     for event in snapshot.events:
-        entries.append((event.ts, _event_row(event, delivered.get(event.path, ()), unread, now)))
+        row = _event_row(event, delivered.get(event.path, ()), unread, now)
+        if (name := automated.get(str(event.path))) is not None:
+            row = replace(row, automated=name)
+        entries.append((event.ts, row))
     for thread in snapshot.threads:
-        entries.append((thread.sent.ts, _thread_row(thread, now)))
+        entries.append((thread.sent.ts, _thread_row(thread, now, automated.get(str(thread.sent.path)))))
     entries.sort(key=lambda pair: pair[0], reverse=True)
     rows.extend(row for _, row in entries)
     return rows
@@ -189,8 +205,10 @@ def _event_row(
     )
 
 
-def _thread_row(thread: Thread, now: datetime) -> Row:
+def _thread_row(thread: Thread, now: datetime, writer: str | None = None) -> Row:
     sent = thread.sent
+    # Not every message in the inbox is yours: a monitor writes there too.
+    sender = writer or "you"
     heading = sent.title
     title = escape(clean_title(heading))[:200]
     if thread.state == "acked":
@@ -212,9 +230,10 @@ def _thread_row(thread: Thread, now: datetime) -> Row:
         # fixed once written.
         relative=thread.picked_up if thread.state == "picked-up" else None,
         text=f"{heading}\n{sent.doc.body}".lower(),
+        automated=writer,
         label=(
             f"[dim]{stamp(sent.ts, now)}[/] [{colour}]↑[/] "
-            f"[{colour}]{'you':<13}[/] {title} [dim]· {note}[/]"
+            f"[{colour}]{escape(sender[:13]):<13}[/] {title} [dim]· {note}[/]"
         ),
     )
 
@@ -273,12 +292,17 @@ class Filter:
 
     kind: str = ALL
     query: str = ""
+    #: Whether rows a machine wrote are shown. Off by default: they are most
+    #: of a busy channel, and almost none of what someone opened it to read.
+    automated: bool = False
 
     @property
     def active(self) -> bool:
         return self.kind != ALL or bool(self.query.strip())
 
     def matches(self, row: Row) -> bool:
+        if row.automated and not self.automated:
+            return False
         if self.kind != ALL and row.kind != self.kind:
             return False
         needle = self.query.strip().lower()
@@ -288,10 +312,13 @@ class Filter:
         return [row for row in rows if self.matches(row)]
 
     def with_kind(self, kind: str) -> "Filter":
-        return Filter(kind=kind, query=self.query)
+        return replace(self, kind=kind)
 
     def with_query(self, query: str) -> "Filter":
-        return Filter(kind=self.kind, query=query)
+        return replace(self, query=query)
+
+    def with_automated(self, shown: bool) -> "Filter":
+        return replace(self, automated=shown)
 
 
 def kind_counts(rows: list[Row]) -> dict[str, int]:
@@ -312,7 +339,7 @@ def kind_cycle(rows: list[Row]) -> list[str]:
     return [ALL, *ordered]
 
 
-def filter_bar(rows: list[Row], current: Filter) -> str:
+def filter_bar(rows: list[Row], current: Filter, automated: int = 0) -> str:
     """The one-line legend of kinds, doubling as the filter's own display.
 
     ``rows`` should already be narrowed by the search but not by the kind, so
@@ -328,6 +355,12 @@ def filter_bar(rows: list[Row], current: Filter) -> str:
     line = "  ".join(parts)
     if current.query.strip():
         line += f"   [b]/{escape(current.query)}[/]"
+    # Say what is set aside and how to see it: a filter nobody can see is one
+    # nobody thinks to turn off when the entry they want is behind it.
+    if current.automated:
+        line += "   [b]+automated[/] [dim]A hides[/]"
+    elif automated:
+        line += f"   [dim]{automated} automated hidden · A shows[/]"
     return line
 
 
