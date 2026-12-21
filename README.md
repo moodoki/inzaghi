@@ -155,6 +155,10 @@ do without you, one task per line, most important first, or `Nothing.`. The
 channel's top line shows the first task, and the overview marks the channel
 with a green `>` — a session sitting quiet with that list non-empty is idle by
 choice, not blocked. Only that exact heading is read; a plain `## Next` is not.
+`HEARTBEAT.md` may say what wrote it, with `writer:` — `agent`, or the timer or
+monitor that did. The top line shows it beside the time (`heard 1m ago from
+watchdog`), because a monitor saying the session is alive is not the session
+saying so.
 
 ## Delivered files
 
@@ -561,6 +565,7 @@ window somebody leaves open beside their editor all day:
 | `ctrl+d` `ctrl+u` | half a screen either way |
 | `h` `l` | the previous and next channel — the only horizontal axis here — same as `←` `→` and `tab` |
 | `ctrl+w` `h` `j` `k` `l` | the pane to the left, below, above, to the right |
+| `ctrl+w` `<` `>` `=` | move the divider between the timeline and the reader left or right, or back to where it started — or drag it |
 | `/` `n` `N` | search, and step the matches — the channel or the document, see below |
 | `]f` `[f` `gf` | the next and previous file this entry delivered, and open it |
 | `i` | write a message, as in insert |
