@@ -21,8 +21,12 @@ from .protocol import init_channel
 from .skill import HARNESSES, UnknownHarness, install as install_skill, sync_reference
 from .state import ReadState
 from .supervise import DEFAULT_INTERVAL
+from .ui.rows import HEALTH_STYLE
 
-HEALTH_MARK = {"fresh": "●", "late": "◍", "stale": "○", "unknown": "·"}
+#: The overview's marks, minus their colours. Taken from its table rather than
+#: kept beside it: a copy here missed ``paused`` and ``offline``, and ``ls``
+#: died on the first channel that was either, taking every channel after it.
+HEALTH_MARK = {health: mark for health, (mark, _style) in HEALTH_STYLE.items()}
 
 
 def main(argv: list[str] | None = None) -> int:
