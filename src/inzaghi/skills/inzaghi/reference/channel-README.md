@@ -2,7 +2,7 @@
 
 This folder is the link between the session running the **<project>** project and
 whoever is watching it from elsewhere. It is synced, so either end can be
-offline when the other writes. Protocol v4 (Inzaghi).
+offline when the other writes. Protocol v5 (Inzaghi).
 
 Everything is plain UTF-8 Markdown. Timestamps are ISO-8601 with an offset.
 Write every file atomically — to a temporary name in the same directory, then
@@ -22,6 +22,13 @@ Three files are **overwritten** at every wakeup:
   the exact question when something is. Only the first sentence of that section
   is read, so `Nothing.` followed by context is still nothing — and a question
   must not open with the word, or it is read as the answer.
+
+  Keep a `## Next (not blocked)` section beside it: the tasks you can do now
+  without anyone, one per line, most important first, or `Nothing.`. Anything
+  that waits on a decision belongs under `## Waiting on you` instead. A
+  watcher reads the first line to wake an idle session with the work it
+  already chose, so keep the order honest. The heading is exact: a plain
+  `## Next` is not read as this list.
 
   Say what is on this end of the channel, in three keys, as front matter or
   as `- **key:** value` bullets:

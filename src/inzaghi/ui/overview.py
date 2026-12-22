@@ -186,6 +186,10 @@ def _row(channel: Channel, snapshot: Snapshot, unread: set[str], now: datetime) 
         flags.append(f"{len(unread)}", "bold")
     if snapshot.in_flight:
         flags.append("^", "bright_blue")
+    if snapshot.next:
+        # It has work nobody is holding up. Beside a stale or quiet heartbeat
+        # that is the row worth a look: idle by choice, not blocked.
+        flags.append(">", "green")
 
     state = snapshot.waiting or (heartbeat.state if heartbeat else None) or (
         snapshot.status.headline if snapshot.status else ""
