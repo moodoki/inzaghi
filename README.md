@@ -560,8 +560,10 @@ automated_writers = ["relay", "monitor"]
 ```
 
 An entry also counts when its front matter says `writer:` with anything but
-`agent`. A machine's message to the session is set aside together with the
-session's ack to it, because the two are one exchange. Errors and hard stops
+`agent`. A machine's message to the session is set aside together with
+every ack that cites it, because they are one exchange. A relay's receipt for
+your own message is not an answer to it: the message reads `acked` only once
+the session itself has replied. Errors and hard stops
 are never set aside, whoever wrote them: a relay reporting that the agent is
 stuck at a dialog is the reason to look. Set-aside entries are never unread,
 so they light no badge.

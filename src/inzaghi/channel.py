@@ -19,7 +19,7 @@ from __future__ import annotations
 import os
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from time import monotonic, time
@@ -27,7 +27,7 @@ from typing import NamedTuple
 
 from collections.abc import Iterable
 
-from . import attach, parse
+from . import attach, origin, parse
 from .model import (
     DEFAULT_GRACE,
     Attachment,
@@ -60,6 +60,10 @@ SETTLED_SECONDS = 600.0
 
 _TEXT_SUFFIXES = frozenset({".md", ".txt", ".markdown"})
 _ACK_REF_RE = re.compile(r"\bre[:\-]\s*(?P<ref>.+?)\s*$", re.I)
+#: A citation given as the path the message was read from.
+_INBOX_PATH_RE = re.compile(r"^\W*(?:\S*/)?inbox/(?:done/)?", re.I)
+#: A message filename anywhere in an ack's text.
+_MESSAGE_NAME_RE = re.compile(r"[\w.\-]+\.md\b", re.I)
 
 
 class ReadOnlyChannel(RuntimeError):
@@ -112,6 +116,9 @@ class Channel:
     sync_interval: timedelta | None = None
     #: ``user@host:/path`` this folder is mirrored from, for ``inz sync``.
     remote: str = ""
+    #: Names machines tag their files with (``Config.automated_writers``), so
+    #: that a relay's receipt is not taken for the session's answer.
+    automated_writers: frozenset[str] = frozenset()
     _cache: dict[Path, _Cached] = field(default_factory=dict, repr=False)
     #: The attachment names each parse points at, kept beside the parse it was
     #: read out of.  Held by the ``Doc`` it came from rather than by path, so
@@ -296,6 +303,7 @@ class Channel:
         outbound = self._scan_outbound(conflicts, problems)
         events.sort(key=lambda e: e.ts, reverse=True)
         outbound.sort(key=lambda e: e.ts, reverse=True)
+        events = _resolve_acks(outbound, events)
 
         return Snapshot(
             root=self.root,
@@ -306,7 +314,7 @@ class Channel:
             transport=transport,
             pinned=pinned,
             events=events,
-            threads=_weave(outbound, events),
+            threads=_weave(outbound, events, self.automated_writers),
             conflicts=conflicts,
             problems=problems,
             attachments=attachments,
@@ -404,18 +412,48 @@ def _ack_ref(doc: Doc, kind: str) -> str | None:
         return None
     explicit = doc.meta.get("re") or doc.meta.get("ref")
     if explicit:
-        return parse.normalise_ref(explicit)
+        return parse.normalise_ref(_INBOX_PATH_RE.sub("", explicit))
     heading = parse.first_heading(doc.body) or ""
     heading = re.sub(r"^\[[^\]]+\]\s*", "", heading)  # drop the "[ack]" marker
     match = _ACK_REF_RE.search(heading)
     if match:
-        return parse.normalise_ref(match["ref"])
+        return parse.normalise_ref(_INBOX_PATH_RE.sub("", match["ref"]))
     return parse.normalise_ref(parse.parse_event_filename(doc.path.name).slug)
 
 
-def _weave(outbound: list[Event], inbound: list[Event]) -> list[Thread]:
-    """Pair each sent message with the ack that cites it."""
-    acks = {e.ref: e for e in reversed(inbound) if e.kind == "ack" and e.ref}
+def _resolve_acks(outbound: list[Event], inbound: list[Event]) -> list[Event]:
+    """Settle acks whose heading names no message but whose text does.
+
+    Only an exact filename counts, and only when the text names one message: an
+    ack that mentions several does not say which of them it answers. One that
+    names none is left alone -- the nearest message in time is a guess. So is
+    one with a ``re:`` in its front matter, which has already said.
+    """
+    keys = {event.key for event in outbound}
+    settled: list[Event] = []
+    for event in inbound:
+        meta = event.doc.meta
+        if event.kind == "ack" and event.ref not in keys and not (meta.get("re") or meta.get("ref")):
+            cited = {
+                key
+                for name in _MESSAGE_NAME_RE.findall(event.doc.body)
+                if (key := parse.normalise_ref(name)) in keys
+            }
+            if len(cited) == 1:
+                event = replace(event, ref=cited.pop())
+        settled.append(event)
+    return settled
+
+
+def _weave(
+    outbound: list[Event], inbound: list[Event], known: frozenset[str] = frozenset()
+) -> list[Thread]:
+    """Pair each message with the session's newest ack that cites it."""
+    acks = {
+        e.ref: e
+        for e in reversed(inbound)
+        if e.kind == "ack" and e.ref and origin.receipt_writer(e, known) is None
+    }
     threads: list[Thread] = []
     for sent in outbound:
         key = sent.key
@@ -425,6 +463,7 @@ def _weave(outbound: list[Event], inbound: list[Event]) -> list[Thread]:
                 sent=sent,
                 ack=acks.get(key),
                 picked_up=None if sent.in_flight else stamped.ts,
+                writer=origin.writer(sent.doc, sent.slug, known),
             )
         )
     return threads

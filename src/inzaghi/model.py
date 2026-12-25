@@ -471,13 +471,19 @@ class Event:
 
 @dataclass(frozen=True, slots=True)
 class Thread:
-    """A message you sent, together with the session's receipt for it."""
+    """A message in the inbox, together with the session's answer to it.
+
+    ``ack`` is only ever the session's own. A relay's delivery receipt cites
+    the message too, but being handed something is not having answered it.
+    """
 
     sent: Event
     ack: Event | None = None
     #: When the session moved the message to inbox/done/, from the stamp it
     #: prefixed onto the filename.  Absent while the message is still in flight.
     picked_up: datetime | None = None
+    #: The machine that sent the message, or ``None`` when you did.
+    writer: str | None = None
 
     @property
     def round_trip(self) -> timedelta | None:
@@ -533,7 +539,13 @@ class Snapshot:
 
     @property
     def in_flight(self) -> list[Thread]:
-        return [t for t in self.threads if t.state != "acked"]
+        """What *you* sent that the session has not answered.
+
+        A machine's message is left out: nobody is waiting on that answer, and
+        a wake the session acted on without an ack would hold the flag up for
+        good.
+        """
+        return [t for t in self.threads if t.state != "acked" and t.writer is None]
 
     def session_health(self, now: datetime | None = None) -> Health:
         """What the heartbeat alone says, taking the folder at face value."""
