@@ -171,6 +171,11 @@ class ChannelPane(Vertical):
         self._unread: set[str] = set()
         self.filter = Filter()
         self._all_rows: list[Row] = []
+        #: Superseded error -> the newest report of it (``origin.repeats``).
+        self._repeats: dict[str, str] = {}
+        #: A row the cursor was carried to rather than moved to. Until someone
+        #: moves it, being under the cursor is not evidence of having been read.
+        self._carried_to: str | None = None
         #: What the rows were built from, and the moment one of their labels
         #: is next due to read differently. Together they answer "would
         #: building these again produce anything new".
@@ -297,7 +302,10 @@ class ChannelPane(Vertical):
         self._unread = unread
         if not composed(self, "#strip"):
             return  # kept, and written out by on_mount above
+        config = getattr(self.app, "config", None)
+        writers = config.automated_writers if config is not None else frozenset()
         carried = (
+            writers,  # an edited config changes which rows are set aside
             snapshot.pinned,
             snapshot.events,
             snapshot.threads,
@@ -319,10 +327,13 @@ class ChannelPane(Vertical):
             return
         self._built_from = carried
         self._built_at = now
-        config = getattr(self.app, "config", None)
-        writers = config.automated_writers if config is not None else frozenset()
+        self._repeats = origin.repeats(snapshot, writers) if writers else {}
         self._all_rows = build_rows(
-            snapshot, unread, now, origin.automated(snapshot, writers) if writers else None
+            snapshot,
+            unread,
+            now,
+            origin.automated(snapshot, writers) if writers else None,
+            self._repeats,
         )
         self._labels_at = labels_change_at(self._all_rows, now)
         self._apply_filter()
@@ -367,6 +378,11 @@ class ChannelPane(Vertical):
         divider = unread_divider(rows)
 
         self._rows = rows
+        newest = self._repeats.get(self._selected or "")
+        if newest and self._row_for(self._selected) is None and self._row_for(newest):
+            # The error under the cursor was reported again, and that report
+            # stands for it now. Without this the cursor jumps to the top.
+            self._selected = self._carried_to = newest
         if (signature, divider) != (self._signature, self._divider):
             self._signature, self._divider = signature, divider
             self._labels = labels
@@ -540,9 +556,16 @@ class ChannelPane(Vertical):
             return
         self._selected = event.option.id
         row = self._row_for(event.option.id)
+        if self._carried_to is not None and event.option.id != self._carried_to:
+            # Refilling the list posts highlights of its own on the way to the
+            # row it restores; only where the cursor *is* counts as a move.
+            timeline = event.option_list
+            at = timeline.highlighted
+            if at is not None and timeline.get_option_at_index(at).id != self._carried_to:
+                self._carried_to = None
         if row is not None:
             self._show(row)
-            if row.unread:
+            if row.unread and row.key != self._carried_to:
                 self.post_message(self.Read(self.channel.key, row.key))
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:

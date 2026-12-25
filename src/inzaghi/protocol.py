@@ -15,7 +15,7 @@ from .channel import Channel, is_channel
 #: Bumped when the text below changes in a way a session should re-read.
 #: Every change so far has been an addition, so a channel still carrying an
 #: older README is not broken by one -- ``inz init --force`` is what rewrites it.
-PROTOCOL_VERSION = 5
+PROTOCOL_VERSION = 6
 
 CHANNEL_README = """\
 # {name} — unattended-run channel
@@ -111,9 +111,29 @@ Everything else is an **append-only log**, one file per event, named
 | `hard-stop` | work stopped and cannot continue without an answer |
 | `error` | something the session could not recover from |
 
-Start each with a `# [kind] Title` heading. An `ack` must cite the message it
-answers as `# [ack] re: <inbox filename>` and quote it, so the two can be
-threaded back together.
+Start each with a `# [kind] Title` heading.
+
+An `ack` must name the message it answers, by its exact inbox filename, and
+quote it. Put the name in front matter, which leaves the heading free to say
+what you did:
+
+```
+---
+re: 2026-09-05_1130_pause-gpu-jobs.md
+---
+# [ack] Paused after shard 3
+```
+
+`# [ack] re: <inbox filename>` as the heading is read the same way. One of the
+two has to be there on every `ack`, to a scheduled wake or a monitor's message
+as much as to a person's: an `ack` that names nothing cannot be threaded, so the
+message still looks unanswered, and the watcher never guesses from the timing.
+
+**An `ack` is not where a result goes.** The watcher sets aside messages that a
+machine sent, together with every `ack` to them, so a finding reported only in
+the `ack` to a wake is one nobody sees. When a wake turns up a result — a
+number, a finished job that decides something, a gate passed or failed — write
+it as a `milestone` of its own, and let the `ack` say only that you looked.
 
 ## notifications/attachments/ (session → watcher)
 
@@ -221,6 +241,7 @@ needs_reply: true
 ---
 ```
 
+On an `ack`, `re:` is the filename of the inbox message it answers.
 On `HEARTBEAT.md`, `paused_until:` is read the same way as the
 `- **paused until:**` bullet above, and means the same thing.
 `writer:` names what wrote it — `agent`, or the timer, script or monitor

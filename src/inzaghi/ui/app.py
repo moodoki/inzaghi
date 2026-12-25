@@ -556,8 +556,16 @@ class InzaghiApp(App):
         seen = self._known_events.get(key)
         paths = {str(event.path) for event in snapshot.events}
         if seen is not None:
+            # The first report of an error is news; the tenth is the same
+            # news. It stays unread, so the badge still says it is going on.
+            writers = self.config.automated_writers
+            repeats = origin.repeats(snapshot, writers) if writers else {}
+            announced = {newest for path, newest in repeats.items() if path in seen}
             for event in snapshot.events:
-                if str(event.path) in seen or event.kind not in LOUD_KINDS:
+                path = str(event.path)
+                if path in seen or event.kind not in LOUD_KINDS:
+                    continue
+                if path in repeats or path in announced:
                     continue
                 if getattr(self.config.alerts, event.kind.replace("-", "_"), True):
                     self._shout(f"{snapshot.name}: {event.title}", severity="error")

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from textual.widgets import OptionList, Static, TabbedContent
@@ -218,3 +218,105 @@ async def test_an_edited_config_reaches_a_channel_already_open(channel_root):
         app.config.automated_writers = origin.normalise(["other"])
         await app._sync_channels(app.config, app.config.discover(), set())
         assert app.channels[0].automated_writers == {"other"}
+
+
+# -- repeated errors ------------------------------------------------------
+
+
+def stuck(root: Path, *times: str, slug: str = "agent-waiting-relay", kind: str = "error") -> list[str]:
+    """The same report at each of these times, oldest first."""
+    made = []
+    for time in times:
+        name = f"2026-09-04_{time}_{kind}_{slug}.md"
+        write(root / "notifications" / name, f"# [{kind}] the agent is waiting at a dialog\n")
+        made.append(name)
+    return made
+
+
+def scan(root: Path):
+    return Channel(root=root, automated_writers=KNOWN).scan(now=NOW)
+
+
+def test_a_repeated_error_is_one_row_that_counts_them(channel_root):
+    first, second, newest = stuck(channel_root, "2200", "2230", "2300")
+    snap = scan(channel_root)
+    repeats = origin.repeats(snap, KNOWN)
+    assert {Path(k).name: Path(v).name for k, v in repeats.items()} == {first: newest, second: newest}
+    rows = build_rows(snap, set(), NOW, origin.automated(snap, KNOWN), repeats)
+    (row,) = [r for r in Filter().apply(rows) if r.kind == "error"]
+    assert Path(row.key).name == newest and "×3" in row.label
+    assert len([r for r in Filter(automated=True).apply(rows) if r.kind == "error"]) == 3
+
+
+def test_the_same_error_hours_later_is_a_new_one(channel_root):
+    assert origin.REPEAT_GAP < timedelta(hours=2)
+    early, late = stuck(channel_root, "2000", "2200")
+    assert not origin.repeats(scan(channel_root), KNOWN)
+
+
+def test_different_errors_hard_stops_and_the_sessions_own_never_collapse(channel_root):
+    stuck(channel_root, "2200", slug="agent-waiting-relay")
+    stuck(channel_root, "2205", slug="agent-limited-relay")
+    stuck(channel_root, "2210", "2215", slug="disk-filled")
+    stuck(channel_root, "2220", "2225", slug="question-relay", kind="hard-stop")
+    snap = scan(channel_root)
+    assert not origin.repeats(snap, KNOWN)
+    assert not names(origin.automated(snap, KNOWN))
+
+
+async def test_only_the_first_report_alerts_and_the_newest_is_unread(channel_root, monkeypatch):
+    shouted: list[str] = []
+    monkeypatch.setattr(InzaghiApp, "_shout", lambda self, msg, severity="information": shouted.append(msg))
+    app = make_app(channel_root)
+    async with app.run_test(size=(220, 50)) as pilot:
+        await settle(app, pilot)
+        shouted.clear()
+        for time in ("2200", "2210", "2220"):
+            (newest,) = stuck(channel_root, time)
+            app.rescan()
+            await settle(app, pilot)
+        assert len(shouted) == 1
+        unread = names(app._unread_paths()[app.channels[0].key])
+        assert [n for n in unread if "agent-waiting" in n] == [newest]
+
+
+async def test_the_cursor_follows_a_repeat_without_reading_it(channel_root):
+    (first,) = stuck(channel_root, "2300")
+    app = make_app(channel_root)
+    async with app.run_test(size=(220, 50)) as pilot:
+        await settle(app, pilot)
+        app.query_one("#tabs", TabbedContent).active = "ch0"
+        await settle(app, pilot)
+        pane = app.query_one(ChannelPane)
+        timeline = pane.query_one(OptionList)
+        timeline.focus()
+        path = str(channel_root / "notifications" / first)
+        timeline.highlighted = timeline.get_option_index(path)
+        await settle(app, pilot)
+
+        def unread() -> set[str]:
+            return names(app._unread_paths()[app.channels[0].key])
+
+        assert first not in unread()  # moving onto it read it
+        for time in ("2310", "2320"):
+            (newest,) = stuck(channel_root, time)
+            app.rescan()
+            await settle(app, pilot)
+            await settle(app, pilot)
+            assert Path(pane._selected).name == newest
+            assert newest in unread()
+
+        # Leaving and coming back is somebody at the keyboard.
+        here = timeline.highlighted
+        timeline.highlighted = 0
+        await settle(app, pilot)
+        timeline.highlighted = here
+        await settle(app, pilot)
+        assert newest not in unread()
+
+
+def test_the_contract_asks_every_ack_to_name_its_message():
+    from inzaghi.protocol import CHANNEL_README
+
+    assert "\nre: 2026-09-05_1130_pause-gpu-jobs.md\n" in CHANNEL_README
+    assert "not where a result goes" in CHANNEL_README
