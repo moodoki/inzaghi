@@ -230,7 +230,12 @@ class Config:
         found: dict[Path, Channel] = {}
         for root in self.roots:
             for path in scan_root(root.path, root.depth):
-                found[path] = Channel(root=path, read_only=root.read_only, grace=grace)
+                found[path] = Channel(
+                    root=path,
+                    read_only=root.read_only,
+                    grace=grace,
+                    automated_writers=self.automated_writers,
+                )
         for spec in self.channels:
             path = spec.path.expanduser()
             if is_channel(path):
@@ -242,6 +247,7 @@ class Config:
                     sync_marker=spec.sync_marker,
                     sync_interval=timedelta(seconds=spec.sync_interval_seconds),
                     remote=spec.remote,
+                    automated_writers=self.automated_writers,
                 )
         return sorted(found.values(), key=lambda c: c.name.lower())
 
@@ -263,6 +269,7 @@ class Config:
                 sync_marker=spec.sync_marker,
                 sync_interval=timedelta(seconds=spec.sync_interval_seconds),
                 remote=spec.remote,
+                automated_writers=self.automated_writers,
             )
             for spec in self.channels
             if spec.remote

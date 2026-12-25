@@ -16,8 +16,8 @@ What wrote an entry is read, never guessed from the wording:
   ``..._monitor-idle-....md``. A whole word, at either end, and nowhere else:
   a session that mentions the monitor in a title has not become it.
 
-The session's own ack to a machine's message is set aside with the message,
-because the pair is one exchange. An ``error`` or ``hard-stop`` never is,
+Every ack to a machine's message is set aside with the message, because they are
+one exchange. An ``error`` or ``hard-stop`` never is,
 whoever wrote it: a relay reporting that the agent is stuck at a dialog is the
 reason to look, not noise around it.
 """
@@ -40,9 +40,13 @@ def normalise(writers: Iterable[str]) -> frozenset[str]:
     return frozenset(w.strip().lower() for w in writers if w and w.strip())
 
 
+def _declared(doc: Doc) -> str:
+    return str(doc.meta.get("writer") or "").strip().strip("`").lower()
+
+
 def writer(doc: Doc, slug: str, known: frozenset[str]) -> str | None:
     """The machine that wrote this entry, or ``None`` for the session or you."""
-    declared = str(doc.meta.get("writer") or "").strip().strip("`").lower()
+    declared = _declared(doc)
     if declared:
         return None if declared in SESSION_WRITERS else declared
     if not known:
@@ -58,28 +62,50 @@ def writer(doc: Doc, slug: str, known: frozenset[str]) -> str | None:
     return None
 
 
-def _event_writer(event: Event, known: frozenset[str]) -> str | None:
-    return writer(event.doc, event.slug, known)
+def receipt_writer(ack: Event, known: frozenset[str]) -> str | None:
+    """The machine that wrote this ack, when the message it cites is known.
+
+    Stricter than :func:`writer`, because an ack's slug usually echoes the name
+    of the message it answers: a leading ``monitor-`` says what was answered,
+    not who is answering. A relay signs at the end, and a last word that the
+    message's own name ends with is an echo too.
+    """
+    declared = _declared(ack.doc)
+    if declared:
+        return None if declared in SESSION_WRITERS else declared
+    words = [w for w in re.split(r"[-_]", ack.slug.lower()) if w]
+    if words and words[-1] in known and not (ack.ref or "").endswith(words[-1]):
+        return words[-1]
+    return None
 
 
 def automated(snapshot: Snapshot, known: frozenset[str]) -> dict[str, str]:
     """Path -> writer, for every entry the timeline may set aside.
 
-    Messages a machine sent into the inbox and the acks that answer them, and
+    Messages a machine sent into the inbox and every ack that cites one, and
     log entries a machine wrote, except the kinds in ``ALWAYS_SHOWN``.
     """
     found: dict[str, str] = {}
+    machines: dict[str, str] = {}
+    yours: set[str] = set()
     for thread in snapshot.threads:
-        name = _event_writer(thread.sent, known)
+        name = writer(thread.sent.doc, thread.sent.slug, known)
         if name is None:
-            continue
-        found[str(thread.sent.path)] = name
-        if thread.ack is not None and thread.ack.kind not in ALWAYS_SHOWN:
-            found[str(thread.ack.path)] = name
+            yours.add(thread.sent.key)
+        else:
+            found[str(thread.sent.path)] = name
+            machines[thread.sent.key] = name
     for event in snapshot.events:
-        if event.kind in ALWAYS_SHOWN or str(event.path) in found:
+        if event.kind in ALWAYS_SHOWN:
             continue
-        name = _event_writer(event, known)
+        if event.kind == "ack" and event.ref in yours:
+            # Checked first, so that a name shared with a machine's message
+            # can only ever show too much, never hide an answer to you.
+            name = receipt_writer(event, known)
+        elif event.kind == "ack" and event.ref in machines:
+            name = machines[event.ref]
+        else:
+            name = writer(event.doc, event.slug, known)
         if name is not None:
             found[str(event.path)] = name
     return found

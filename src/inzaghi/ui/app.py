@@ -389,6 +389,7 @@ class InzaghiApp(App):
                 # an edited config change what we call it and whether we may write.
                 existing.name = channel.name
                 existing.read_only = channel.read_only
+                existing.automated_writers = channel.automated_writers
 
         self.prune_receipts(config, gone)
         self.rescan()

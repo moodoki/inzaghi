@@ -132,3 +132,89 @@ async def test_they_are_never_unread(channel_root):
         unread = {Path(p).name for p in app._unread_paths()[app.channels[0].key]}
         assert "2026-09-04_2305_ack_2026-09-04-heartbeat-relay.md" not in unread
         assert "2026-09-04_2330_error_agent-waiting-relay.md" in unread
+
+
+def names(found) -> set[str]:
+    return {Path(p).name for p in found}
+
+
+def receipt(root: Path) -> None:
+    """A relay's receipt for your message, newer than the session's answer."""
+    write(
+        root / "notifications" / "2026-09-04_2359_ack_2026-09-04-heartbeat-relay.md",
+        "# [ack] re: 2026-09-04-heartbeat.md\n\nDelivered.\n",
+    )
+
+
+def test_the_sessions_answer_outranks_a_later_receipt(channel_root):
+    receipt(channel_root)
+    (thread,) = Channel(root=channel_root, automated_writers=KNOWN).scan(now=NOW).threads
+    assert thread.state == "acked"
+    assert not thread.ack.path.name.endswith("-relay.md")
+
+
+def test_a_receipt_alone_is_not_an_answer(channel_root):
+    for path in (channel_root / "notifications").glob("*_ack_*.md"):
+        path.unlink()
+    receipt(channel_root)
+    snap = Channel(root=channel_root, automated_writers=KNOWN).scan(now=NOW)
+    (thread,) = snap.threads
+    assert thread.ack is None and thread.state == "picked-up"
+    assert snap.in_flight == [thread]
+
+
+def test_an_unanswered_machine_message_is_not_waiting_on_anyone(channel_root):
+    write(channel_root / "inbox" / "2026-09-04_233955_monitor-idle-check.md", "Idle?\n")
+    snap = Channel(root=channel_root, automated_writers=KNOWN).scan(now=NOW)
+    assert "monitor" in {t.writer for t in snap.threads}
+    assert snap.in_flight == []
+
+
+def test_every_ack_to_a_machine_is_set_aside(channel_root):
+    busy(channel_root)
+    notifications = channel_root / "notifications"
+    cited = {
+        # A second ack beside the one already there, citing the full path.
+        "2026-09-04_2342_ack_quiet.md": "# [ack] re: inbox/done/2026-09-04_2340_2026-09-04_233955_monitor-idle-check.md\n",
+        # Named in the text only.
+        "2026-09-04_2343_ack_still-quiet.md": "# [ack] still quiet\n\nFor `2026-09-04_233955_monitor-idle-check.md`.\n",
+        "2026-09-04_2344_ack_keyed.md": "---\nre: 2026-09-04_233955_monitor-idle-check.md\n---\n# [ack] keyed\n",
+    }
+    for name, text in cited.items():
+        write(notifications / name, text)
+    write(notifications / "2026-09-04_2345_ack_uncited.md", "# [ack] job 5430\n")
+    snap = Channel(root=channel_root, automated_writers=KNOWN).scan(now=NOW)
+    found = names(origin.automated(snap, KNOWN))
+    assert set(cited) <= found
+    # Nothing says what this one answers, and the time it landed is no evidence.
+    assert "2026-09-04_2345_ack_uncited.md" not in found
+
+
+def test_an_ack_naming_two_messages_is_not_assigned_to_either(channel_root):
+    busy(channel_root)
+    name = "2026-09-04_2346_ack_both.md"
+    write(
+        channel_root / "notifications" / name,
+        "# [ack] both\n\n2026-09-04_233955_monitor-idle-check.md and 2026-09-04-heartbeat.md\n",
+    )
+    snap = Channel(root=channel_root, automated_writers=KNOWN).scan(now=NOW)
+    assert name not in names(origin.automated(snap, KNOWN))
+
+
+def test_your_message_about_a_machine_keeps_its_answer(channel_root):
+    """The ack echoes the message's name, which is not a signature."""
+    for slug in ("why-is-it-slow-monitor", "relay-is-down"):
+        write(channel_root / "inbox" / "done" / f"2026-09-04_2350_{slug}.md", "---\nwriter: you\n---\nWhy?\n")
+        write(channel_root / "notifications" / f"2026-09-04_2351_ack_{slug}.md", f"# [ack] re: {slug}.md\n")
+    snap = Channel(root=channel_root, automated_writers=KNOWN).scan(now=NOW)
+    assert all(t.state == "acked" for t in snap.threads)
+    assert not names(origin.automated(snap, KNOWN))
+
+
+async def test_an_edited_config_reaches_a_channel_already_open(channel_root):
+    app = make_app(channel_root)
+    async with app.run_test(size=(220, 50)) as pilot:
+        await settle(app, pilot)
+        app.config.automated_writers = origin.normalise(["other"])
+        await app._sync_channels(app.config, app.config.discover(), set())
+        assert app.channels[0].automated_writers == {"other"}

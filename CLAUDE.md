@@ -155,6 +155,11 @@ at `cli:main`; `cli._prog()` reports whichever name was typed.
   text would answer it and that decision is never ours. Refusal and stall are
   read independently so a limit notice cannot license one. A refusal is never
   recorded as a poke, so the next pass retries once a human has answered.
+- A `Thread.ack` is the session's own, never a relay's receipt: delivered is not
+  answered. Who wrote an ack is asked more strictly than who wrote anything
+  else (`origin.receipt_writer`), because an ack's slug echoes the name of the
+  message it answers. What an ack cites is read -- `re:`, the heading, or one
+  exact message filename in its text -- and never inferred from timing.
 - `check_action` returning `False` hides a binding; `None` only dims it. It is
   also consulted on every dispatch, before the action runs, which is what
   makes the two-key sequences work: `ctrl+w` and `g` arm a prefix, and the
