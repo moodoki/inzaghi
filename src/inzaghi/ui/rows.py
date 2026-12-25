@@ -9,6 +9,7 @@ would otherwise be parsed as markup.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -117,13 +118,16 @@ def build_rows(
     unread: set[str],
     now: datetime | None = None,
     automated: Mapping[str, str] | None = None,
+    repeats: Mapping[str, str] | None = None,
 ) -> list[Row]:
     """Pinned panels first, then everything else newest-first.
 
-    ``automated`` maps an entry's path to the machine that wrote it.
+    ``automated`` maps an entry's path to the machine that wrote it, and
+    ``repeats`` a superseded error to the newest report of it, which counts them.
     """
     now = now or snapshot.scanned_at
     automated = automated or {}
+    earlier = Counter((repeats or {}).values())
     delivered = snapshot.attachments
     rows = [
         _pinned_row(name, doc, delivered.get(doc.path, ()), now)
@@ -132,7 +136,8 @@ def build_rows(
 
     entries: list[tuple[datetime, Row]] = []
     for event in snapshot.events:
-        row = _event_row(event, delivered.get(event.path, ()), unread, now)
+        reports = earlier[str(event.path)] + 1
+        row = _event_row(event, delivered.get(event.path, ()), unread, now, reports)
         if (name := automated.get(str(event.path))) is not None:
             row = replace(row, automated=name)
         entries.append((event.ts, row))
@@ -177,7 +182,11 @@ def _pinned_row(
 
 
 def _event_row(
-    event: Event, attachments: tuple[Attachment, ...], unread: set[str], now: datetime
+    event: Event,
+    attachments: tuple[Attachment, ...],
+    unread: set[str],
+    now: datetime,
+    reports: int = 1,
 ) -> Row:
     mark, colour = KIND_STYLE.get(event.kind, ("·", "white"))
     is_unread = str(event.path) in unread
@@ -188,6 +197,8 @@ def _event_row(
     title = escape(clean_title(heading))[:200]
     style = "b" if is_unread else "dim" if event.kind == "ack" else ""
     open_tag, close_tag = (f"[{style}]", "[/]") if style else ("", "")
+    # Ahead of the title, where a narrow column cannot cut it off.
+    times = f"[{colour}]×{reports}[/] " if reports > 1 else ""
     return Row(
         key=str(event.path),
         doc=event.doc,
@@ -199,7 +210,7 @@ def _event_row(
         attachments=attachments,
         label=(
             f"[dim]{stamp(event.ts, now)}[/] [{colour}]{mark}[/] "
-            f"[{colour}]{escape(event.kind):<13}[/] {open_tag}{title}{close_tag}"
+            f"[{colour}]{escape(event.kind):<13}[/] {times}{open_tag}{title}{close_tag}"
             f"{clip_marker(attachments)}"
         ),
     )

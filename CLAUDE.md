@@ -160,6 +160,10 @@ at `cli:main`; `cli._prog()` reports whichever name was typed.
   else (`origin.receipt_writer`), because an ack's slug echoes the name of the
   message it answers. What an ack cites is read -- `re:`, the heading, or one
   exact message filename in its text -- and never inferred from timing.
+- A machine's repeated error is one row, the newest, and the reports before it
+  are set aside (`origin.repeats`). The first alerts and the rest do not, so the
+  unread badge is the only thing left saying it is still happening: a cursor
+  parked on one report is carried to the next *without* marking it read.
 - `check_action` returning `False` hides a binding; `None` only dims it. It is
   also consulted on every dispatch, before the action runs, which is what
   makes the two-key sequences work: `ctrl+w` and `g` arm a prefix, and the

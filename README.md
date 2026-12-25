@@ -139,7 +139,7 @@ names, and usage and error text quote whichever one you typed.
 session can be pointed at the folder and told to follow it.
 
 Files stay plain Markdown. Inzaghi reads structure out of filenames and prose, and
-accepts an optional YAML front-matter block (`kind`, `ts`, `next_by`,
+accepts an optional YAML front-matter block (`kind`, `ts`, `re`, `next_by`,
 `needs_reply`) when a session cares to emit one — a channel that never does
 works exactly as well.
 
@@ -567,6 +567,12 @@ the session itself has replied. Errors and hard stops
 are never set aside, whoever wrote them: a relay reporting that the agent is
 stuck at a dialog is the reason to look. Set-aside entries are never unread,
 so they light no badge.
+
+A machine that goes on reporting the same error — same name, each within an hour
+of the last — gets one row, the newest report, marked `×4` for how many there
+have been. Only the first raises an alert; each later one is still unread, so
+the badge says it is still going on. `A` shows the earlier ones. An error the
+session wrote itself, and any hard stop, always keeps a row of its own.
 
 The filter bar says how many are hidden; `A` shows them, and the monitor's
 messages then say who sent them where your own say `you`. `esc` leaves that

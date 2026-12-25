@@ -2,7 +2,7 @@
 
 This folder is the link between the session running the **<project>** project and
 whoever is watching it from elsewhere. It is synced, so either end can be
-offline when the other writes. Protocol v5 (Inzaghi).
+offline when the other writes. Protocol v6 (Inzaghi).
 
 Everything is plain UTF-8 Markdown. Timestamps are ISO-8601 with an offset.
 Write every file atomically — to a temporary name in the same directory, then
@@ -94,9 +94,29 @@ Everything else is an **append-only log**, one file per event, named
 | `hard-stop` | work stopped and cannot continue without an answer |
 | `error` | something the session could not recover from |
 
-Start each with a `# [kind] Title` heading. An `ack` must cite the message it
-answers as `# [ack] re: <inbox filename>` and quote it, so the two can be
-threaded back together.
+Start each with a `# [kind] Title` heading.
+
+An `ack` must name the message it answers, by its exact inbox filename, and
+quote it. Put the name in front matter, which leaves the heading free to say
+what you did:
+
+```
+---
+re: 2026-09-05_1130_pause-gpu-jobs.md
+---
+# [ack] Paused after shard 3
+```
+
+`# [ack] re: <inbox filename>` as the heading is read the same way. One of the
+two has to be there on every `ack`, to a scheduled wake or a monitor's message
+as much as to a person's: an `ack` that names nothing cannot be threaded, so the
+message still looks unanswered, and the watcher never guesses from the timing.
+
+**An `ack` is not where a result goes.** The watcher sets aside messages that a
+machine sent, together with every `ack` to them, so a finding reported only in
+the `ack` to a wake is one nobody sees. When a wake turns up a result — a
+number, a finished job that decides something, a gate passed or failed — write
+it as a `milestone` of its own, and let the `ack` say only that you looked.
 
 ## notifications/attachments/ (session → watcher)
 
@@ -204,6 +224,7 @@ needs_reply: true
 ---
 ```
 
+On an `ack`, `re:` is the filename of the inbox message it answers.
 On `HEARTBEAT.md`, `paused_until:` is read the same way as the
 `- **paused until:**` bullet above, and means the same thing.
 `writer:` names what wrote it — `agent`, or the timer, script or monitor

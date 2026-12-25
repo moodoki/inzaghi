@@ -125,8 +125,8 @@ async def test_the_strip_says_when_the_session_is_back(channel_root, monkeypatch
         await pilot.pause()
         pane = app.query_one(ChannelPane)
         pane.update_strip(at(hours=1))
-        await pilot.pause()
-
+        # Read before yielding: the app's own tick redraws this with the real
+        # time, and on a slow machine a pause is long enough for one.
         line = pane.query_one("#strip", Static).visual.plain
         assert "paused, back 09:00" in line
         assert "overdue" not in line
@@ -141,7 +141,7 @@ async def test_the_overview_says_it_too(channel_root):
         app.query_one("OverviewPane").update(
             app.channels, app.snapshots, app._unread_paths(), at(hours=1)
         )
-        await pilot.pause()
+        # No pause here either, for the same reason: the poll redraws it.
         row = [str(cell) for cell in table.get_row_at(0)]
         assert HEALTH_STYLE["paused"][0] in row[0]
         assert "back 09:00" in row[3]

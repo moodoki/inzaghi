@@ -19,13 +19,16 @@ What wrote an entry is read, never guessed from the wording:
 Every ack to a machine's message is set aside with the message, because they are
 one exchange. An ``error`` or ``hard-stop`` never is,
 whoever wrote it: a relay reporting that the agent is stuck at a dialog is the
-reason to look, not noise around it.
+reason to look, not noise around it. A relay that goes on reporting the *same*
+error is saying one thing many times, though, so only the newest of a run stands
+for it (:func:`repeats`) and the rest are set aside like anything else it wrote.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from datetime import timedelta
 
 from .model import Doc, Event, Snapshot
 
@@ -34,6 +37,11 @@ SESSION_WRITERS = frozenset({"", "agent", "session", "human", "user", "you"})
 
 #: Kinds that are shown whoever wrote them.
 ALWAYS_SHOWN = frozenset({"error", "hard-stop"})
+
+#: How far apart two reports of one error may be and still be one incident. A
+#: monitor that repeats itself does so every few minutes, or every half hour;
+#: the same name turning up hours later is something that happened again.
+REPEAT_GAP = timedelta(hours=1)
 
 
 def normalise(writers: Iterable[str]) -> frozenset[str]:
@@ -79,13 +87,41 @@ def receipt_writer(ack: Event, known: frozenset[str]) -> str | None:
     return None
 
 
+def repeats(snapshot: Snapshot, known: frozenset[str]) -> dict[str, str]:
+    """Path of each superseded error -> path of the newest report in its run.
+
+    One machine, one slug, and no more than ``REPEAT_GAP`` between a report and
+    the next. Only a machine's: a session that writes the same error twice hit
+    it twice. And never a ``hard-stop``, where each one is a question of its
+    own and collapsing two would hide one that is waiting for an answer.
+    """
+    found: dict[str, str] = {}
+    runs: dict[tuple[str, str], tuple[Event, str]] = {}
+    for event in snapshot.events:  # newest first
+        if event.kind != "error":
+            continue
+        name = writer(event.doc, event.slug, known)
+        if name is None:
+            continue
+        path = str(event.path)
+        newest = path
+        later = runs.get((name, event.slug))
+        if later is not None and later[0].ts - event.ts <= REPEAT_GAP:
+            newest = later[1]
+            found[path] = newest
+        runs[name, event.slug] = (event, newest)
+    return found
+
+
 def automated(snapshot: Snapshot, known: frozenset[str]) -> dict[str, str]:
     """Path -> writer, for every entry the timeline may set aside.
 
     Messages a machine sent into the inbox and every ack that cites one, and
-    log entries a machine wrote, except the kinds in ``ALWAYS_SHOWN``.
+    log entries a machine wrote, except the kinds in ``ALWAYS_SHOWN`` -- and of
+    those, the reports a newer one of the same error has superseded.
     """
     found: dict[str, str] = {}
+    superseded = repeats(snapshot, known)
     machines: dict[str, str] = {}
     yours: set[str] = set()
     for thread in snapshot.threads:
@@ -96,7 +132,7 @@ def automated(snapshot: Snapshot, known: frozenset[str]) -> dict[str, str]:
             found[str(thread.sent.path)] = name
             machines[thread.sent.key] = name
     for event in snapshot.events:
-        if event.kind in ALWAYS_SHOWN:
+        if event.kind in ALWAYS_SHOWN and str(event.path) not in superseded:
             continue
         if event.kind == "ack" and event.ref in yours:
             # Checked first, so that a name shared with a machine's message

@@ -61,7 +61,9 @@ should live if it is not already obvious or specified.
    filter rather than trusting the listing. They are half-written or empty,
    and the moment one appears is the moment a watching session looks — the
    create event is what woke it.
-2. **Act on it**, then write an `ack` notification saying what you actually did.
+2. **Act on it**, then write an `ack` notification saying what you actually did,
+   with `re: <inbox filename>` in its front matter. A result gets a `milestone`
+   of its own.
 3. **Move the file to `inbox/done/`**, prefixing the pickup time to its name:
    `2026-09-05_1130_<original-name>`. Do not touch its mtime — that is the only
    record of when the message was written.
@@ -171,8 +173,24 @@ heading:
 | `hard-stop` | you cannot continue without an answer |
 | `error` | something you could not recover from |
 
-An `ack` must cite the message it answers as `# [ack] re: <inbox filename>` and
-quote it back, so the two can be threaded together at the other end.
+An `ack` must name the message it answers, by its exact inbox filename, and
+quote it back, so the two can be threaded together at the other end:
+
+```markdown
+---
+re: 2026-09-05_1130_pause-gpu-jobs.md
+---
+# [ack] Paused after shard 3
+```
+
+`# [ack] re: <inbox filename>` as the heading works too. Do one or the other on
+every `ack`, including those to a scheduled wake or a monitor: one that names
+nothing leaves its message looking unanswered.
+
+**Results go in a `milestone`, not in the `ack`.** A machine's messages are set
+aside at the other end together with every `ack` to them. If a wake turned up a
+number or decided a gate, write that as its own `milestone`; the `ack` says only
+that you looked.
 
 Write each one so it makes sense to someone who has not read the others.
 Numbers, not adjectives: what ran, what came out, what it means, what is next.
